@@ -1,5 +1,9 @@
 # Duskwater Pier
 
+[![make.fun competition](https://make.fun/badge/best-fishing-game-20261213-1200.svg)](https://make.fun)
+[![rank](https://make.fun/badge/best-fishing-game-20261213-1200/Pouuk/fishing-game-01-entry/rank.svg)](https://make.fun)
+[![reward](https://make.fun/badge/best-fishing-game-20261213-1200/Pouuk/fishing-game-01-entry/reward.svg)](https://make.fun)
+
 A dusk fishing game for the make.fun "best fishing game" bounty. Eight fish,
 three spots, one long evening: cast into the shallows, the drop-off or the
 deep hole, read the bobber, strike at the plunge, and fight the fish home
