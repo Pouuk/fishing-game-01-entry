@@ -4,7 +4,7 @@
 // as the gate will rebuild it. Node 22 standard library only; two runs
 // write identical bytes.
 
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
@@ -13,8 +13,12 @@ const repoRoot = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(process.env.MAKEFUN_OUTPUT_DIR || '/output');
 
 // Start from an empty output so stale files can never leak into an entry.
-rmSync(outDir, { recursive: true, force: true });
+// Clear only the contents: the output directory itself is a mount point
+// in the grader and cannot be removed.
 mkdirSync(outDir, { recursive: true });
+for (const name of readdirSync(outDir)) {
+  rmSync(join(outDir, name), { recursive: true, force: true });
+}
 
 for (const part of ['game', 'screenshots']) {
   cpSync(join(repoRoot, part), join(outDir, part), { recursive: true });
