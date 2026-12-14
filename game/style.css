@@ -1,19 +1,26 @@
-/* Mistfall River page shell: the canvas letterboxes itself in JS;
-   the page behind it is deep river teal so the bars read as water. */
-
-html,
-body {
+/* Coral Hour page shell: letterboxes the 16:10 canvas on any window. */
+* { box-sizing: border-box; }
+html, body {
   margin: 0;
-  padding: 0;
   height: 100%;
+  background: #10222e;
   overflow: hidden;
-  background: #0e2e36;
+  font-family: Verdana, Geneva, sans-serif;
 }
-
-#game {
+#stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 90% at 50% 0%, #274b5e 0%, #10222e 62%, #08161f 100%);
+}
+canvas#game {
   display: block;
-  cursor: pointer;
+  border-radius: 10px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
   touch-action: none;
+  cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
 }

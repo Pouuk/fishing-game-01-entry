@@ -1,286 +1,414 @@
-// Mistfall River — pure game mechanics. No DOM, no canvas: the browser loop
-// and the headless tests drive exactly the same code. A day of fishing is a
-// sequence of casts; each cast resolves spot + bait + weather + hour into a
-// fish, a bite schedule, and a reeling fight the player has to read.
-
+// Coral Hour simulation: cast, wait, bite, fight, catch, shop. Pure logic
+// with no DOM access, so the same code runs in the browser and in headless
+// balance tests. The painter reads state; it never writes it.
 import {
-  SPOTS, BAITS, WEATHERS, SPECIES, GEAR_TRACKS, DAY_START_MINUTES,
-  DAY_END_MINUTES, DAY_TARGET_COINS, gearTier, spotById, baitById,
+  BAITS, DAY, GEAR, SPECIES, SPOTS, WEATHERS, speciesById, tideAt, timeBand,
 } from './config.js';
-import { makeRng, range, pickWeighted } from './rng.js';
+import { makeRng, pickWeighted, range } from './rng.js';
 
-export function createDay(seed) {
-  const rng = makeRng(seed);
+export const PATTERNS = {
+  rest: { label: 'IT RESTS — reel hard!', tension: 0.55, progress: 1.55, pull: 0.4 },
+  dive: { label: 'IT DIVES — keep steady tension', tension: 1.0, progress: 0.85, pull: 2.6 },
+  shake: { label: 'IT SHAKES — feather the line!', tension: 1.18, progress: 0.55, pull: 4.4 },
+  run: { label: 'IT RUNS — ease off!', tension: 1.72, progress: 0.22, pull: 11.5 },
+};
+
+export function createGame(seed = 1) {
   return {
-    seed,
-    rng,
-    coins: 40,
-    minutes: DAY_START_MINUTES,
-    weather: 'mist', // the river always wakes up in mist
-    weatherUntil: DAY_START_MINUTES + 150,
-    gear: { rod: 0, line: 0, tackle: 0 },
-    spotId: 'fallspool',
-    baitId: 'fly',
-    log: [], // {speciesId, name, kg, value, perfect}
-    streak: 0,
-    bestStreak: 0,
-    casts: 0,
-    caught: 0,
-    escaped: 0,
-    dayOver: false,
+    rng: makeRng(seed),
+    phase: 'idle', phaseT: 0, time: 0,
+    clock: DAY.startMin + 95, day: 1, weather: WEATHERS[0], weatherT: 0,
+    coins: 120, soldToday: 0, caughtToday: 0, streak: 0, bestStreak: 0,
+    spotIdx: 0, baitIdx: 0, gear: { rod: 0, line: 0, reel: 0 },
+    creel: [], collection: {},
+    power: 0, powerDir: 1, perfectCast: false,
+    lure: { x: 520, y: 430, tx: 880, ty: 612, t: 0 },
+    bobber: { x: 880, y: 612, dip: 0 },
+    shadow: { x: 1150, y: 660, visible: false },
+    waitT: 0, waitTotal: 0, nibbles: 0, biteAge: 0,
+    fish: null, lastCatch: null, message: '', messageT: 0,
+    shopOpen: false, bookOpen: false, paused: false, muted: false,
+    particles: [], ripples: [], events: [], clickZones: [], floaters: [],
   };
 }
 
-export function clockLabel(minutes) {
-  const h = Math.floor(minutes / 60);
-  const m = Math.floor(minutes % 60);
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+export function spot(G) { return SPOTS[G.spotIdx]; }
+export function bait(G) { return BAITS[G.baitIdx]; }
+export function tide(G) { return tideAt(G.clock); }
+export function creelValue(G) { return G.creel.reduce((sum, f) => sum + f.value, 0); }
+export function earnedToday(G) { return G.soldToday + creelValue(G); }
+
+function say(G, text, seconds = 2.6) {
+  G.message = text;
+  G.messageT = seconds;
 }
 
-export function phaseOfDay(minutes) {
-  if (minutes < 7 * 60) return 'dawn';
-  if (minutes < 16 * 60) return 'day';
-  if (minutes < 19 * 60 + 30) return 'dusk';
-  return 'night';
+function floater(G, x, y, text, color = '#ffd23e') {
+  G.floaters.push({ x, y, text, color, t: 0 });
 }
 
-// Advance the clock; weather re-rolls on its own schedule. Returns events
-// the UI may announce (weather change, day end).
-export function advanceClock(state, deltaMinutes) {
-  const events = [];
-  state.minutes += deltaMinutes;
-  if (state.minutes >= state.weatherUntil && state.minutes < DAY_END_MINUTES) {
-    const roll = state.rng();
-    const next = roll < 0.45 ? 'clear' : roll < 0.8 ? 'mist' : 'rain';
-    if (next !== state.weather) events.push({ type: 'weather', weather: next });
-    state.weather = next;
-    state.weatherUntil = state.minutes + range(state.rng, 90, 210);
+function setPhase(G, phase) {
+  G.phase = phase;
+  G.phaseT = 0;
+}
+
+export function setSpot(G, idx) {
+  if (G.phase !== 'idle') return;
+  G.spotIdx = ((idx % SPOTS.length) + SPOTS.length) % SPOTS.length;
+  say(G, `${spot(G).name} — ${spot(G).depth}, ${spot(G).temp}`, 2.0);
+  G.events.push('ui');
+}
+
+export function cycleBait(G, dir = 1) {
+  if (G.phase !== 'idle') return;
+  for (let step = 0; step < BAITS.length; step++) {
+    G.baitIdx = ((G.baitIdx + dir) % BAITS.length + BAITS.length) % BAITS.length;
+    const b = bait(G);
+    if (!b.lockedBy || G.gear[b.lockedBy] >= 1) break;
   }
-  if (state.minutes >= DAY_END_MINUTES && !state.dayOver) {
-    state.minutes = DAY_END_MINUTES;
-    state.dayOver = true;
-    events.push({ type: 'day-over' });
-  }
-  return events;
+  say(G, `Bait: ${bait(G).name} — ${bait(G).note}`, 2.0);
+  G.events.push('ui');
 }
 
-// Cast power 0..1 maps to a landing distance; the golden zone is the middle
-// of the chosen spot's range, widened by the rod. Landing in the zone is a
-// "perfect cast": faster bites and better fish.
-export function judgeCast(state, power) {
-  const spot = spotById(state.spotId);
-  const [lo, hi] = spot.castRange;
-  const center = (lo + hi) / 2;
-  const goldenHalf = gearTier(state, 'rod').goldenZone / 2;
-  const inSpot = power >= lo && power <= hi;
-  const perfect = Math.abs(power - center) <= goldenHalf;
-  return { power, inSpot, perfect, distanceM: Math.round(6 + power * 34) };
+export function sellAll(G) {
+  const value = creelValue(G);
+  if (value <= 0) { say(G, 'Nothing to sell yet — catch something first'); return; }
+  G.coins += value;
+  G.soldToday += value;
+  G.creel = [];
+  say(G, `Sold the catch for ${value} coins`);
+  G.events.push('coin');
 }
 
-// Which fish takes the bait: spot table, bent by bait preference, the hour
-// (species keep hours), weather, tackle and a perfect cast.
-export function pickFish(state, cast) {
-  const spot = spotById(state.spotId);
-  const bait = baitById(state.baitId);
-  const hour = state.minutes / 60;
-  const rareBoost = bait.rareBoost + gearTier(state, 'tackle').rareBoost + (cast.perfect ? 0.8 : 0);
-  const weights = {};
-  for (const [speciesId, base] of Object.entries(spot.speciesWeights)) {
-    const species = SPECIES[speciesId];
-    let w = base;
-    if (bait.favored.includes(speciesId)) w *= 2.1;
-    const [from, to] = species.activeHours;
-    if (hour < from || hour > to) w *= 0.12;
-    if (species.rarity === 'rare') w *= 1 + rareBoost * 0.55;
-    if (species.rarity === 'legendary') {
-      w *= 1 + rareBoost * 0.9;
-      if (state.weather !== 'mist') w *= 0.25; // it only rises in the mist
-    }
-    if (!cast.inSpot) w *= species.rarity === 'common' ? 1.6 : 0.45;
-    weights[speciesId] = w;
+export function buyGear(G, track) {
+  const tier = G.gear[track];
+  if (tier >= 2) { say(G, `${GEAR[track].name} is already top tier`); return; }
+  const price = GEAR[track].prices[tier + 1];
+  if (G.coins < price) {
+    say(G, `Need ${price} coins for the ${GEAR[track].tiers[tier + 1]}`);
+    G.events.push('denied');
+    return;
   }
-  const speciesId = pickWeighted(state.rng, weights);
-  const species = SPECIES[speciesId];
-  // Size roll skews small; a perfect cast and good tackle skew it back up.
-  const skew = 0.55 + (cast.perfect ? 0.25 : 0) + gearTier(state, 'tackle').rareBoost * 0.08;
-  const sizeRoll = Math.pow(state.rng(), 1 / skew);
-  const kg = species.minKg + (species.maxKg - species.minKg) * sizeRoll;
-  const value = Math.max(1, Math.round(species.baseValue * (0.55 + kg / species.maxKg)));
-  return { speciesId, species, kg, value };
+  G.coins -= price;
+  G.gear[track] = tier + 1;
+  say(G, `Bought the ${GEAR[track].tiers[tier + 1]}!`);
+  G.events.push('buy');
 }
 
-// Seconds until the real bite, plus how many teasing nibbles come first.
-export function biteSchedule(state, cast) {
-  const bait = baitById(state.baitId);
-  const weather = WEATHERS[state.weather];
-  const rate = bait.biteRate * weather.biteRate * gearTier(state, 'tackle').biteRate
-    * (cast.perfect ? 1.5 : cast.inSpot ? 1.0 : 0.7);
-  const wait = range(state.rng, 2.2, 6.5) / rate;
-  const nibbles = Math.floor(range(state.rng, 0, 3.4));
-  return { wait, nibbles, hookWindow: 0.85 };
+function speciesWeight(G, sp) {
+  const band = timeBand(G.clock);
+  let w = sp.rarity;
+  w *= sp.spots[spot(G).id] ?? 0.4;
+  w *= sp.baits[bait(G).id] ?? 0.85;
+  w *= sp.times[band] ?? 1;
+  w *= sp.tides[tide(G)] ?? 1;
+  if (sp.rarity <= 9) w *= bait(G).rare;
+  if (G.perfectCast && sp.rarity <= 11) w *= 1.55;
+  if (G.power < 45 && sp.rarity <= 9) w *= 0.45; // short cast, shallow water
+  if (G.weather.id === 'shower' && sp.rarity <= 9) w *= 1.25;
+  return w;
 }
 
-// The reeling fight. The fish cycles through readable patterns; the player
-// holds to reel (closing distance, raising tension) and eases off to let
-// tension fall. Tension in the green drains stamina; tension pinned in the
-// red builds line strain until it snaps. Slack line during a surge lets the
-// fish throw the hook.
-export class ReelFight {
-  constructor(state, fish, cast, perfectHook) {
-    this.state = state;
-    this.fish = fish;
-    this.perfectHook = perfectHook;
-    this.distance = 14 + cast.power * 22; // metres of line out
-    this.startDistance = this.distance;
-    this.tension = 32;
-    this.strain = 0;
-    this.strainCapacity = gearTier(state, 'line').strainCapacity;
-    this.reelPower = gearTier(state, 'rod').reelPower;
-    this.forgiveness = gearTier(state, 'line').tensionForgiveness;
-    const sizeFactor = 0.6 + fish.kg / fish.species.maxKg;
-    this.stamina = 100 * fish.species.stamina * sizeFactor * (perfectHook ? 0.78 : 1);
-    this.maxStamina = this.stamina;
-    this.pattern = 'rest';
-    this.patternTimer = range(state.rng, 0.7, 1.4);
-    this.time = 0;
-    this.outcome = null; // 'caught' | 'escaped' | 'line-break'
-    this.slackTime = 0;
+function rollFish(G) {
+  const sp = pickWeighted(G.rng, SPECIES, (s) => speciesWeight(G, s));
+  const kg = range(G.rng, sp.kg[0], sp.kg[1]);
+  const sizeFrac = (kg - sp.kg[0]) / Math.max(0.001, sp.kg[1] - sp.kg[0]);
+  return { sp, kg, sizeFrac };
+}
+
+function beginCast(G) {
+  setPhase(G, 'charging');
+  G.power = 0;
+  G.powerDir = 1;
+}
+
+function releaseCast(G) {
+  G.perfectCast = G.power >= 76 && G.power <= 92;
+  const reach = spot(G).castX + G.gear.rod * 28;
+  const tx = 610 + (reach - 610) * (G.power / 100);
+  G.lure = { x: 535, y: 425, tx, ty: 596 + (tx - 610) * 0.055, t: 0 };
+  G.bobber.x = tx;
+  G.bobber.y = G.lure.ty;
+  setPhase(G, 'casting');
+  G.events.push('cast');
+  if (G.perfectCast) {
+    say(G, 'Perfect cast — right on the spot!', 1.8);
+    floater(G, tx, G.lure.ty - 46, 'PERFECT CAST');
   }
+}
 
-  nextPattern() {
-    const s = this.fish.species.strength;
-    const roll = this.state.rng();
-    if (this.stamina < this.maxStamina * 0.25 && roll < 0.5) return 'rest';
-    if (roll < 0.34) return 'surge';
-    if (roll < 0.58) return 'dive';
-    if (roll < 0.8) return 'shake';
-    return 'rest';
+function landLure(G) {
+  setPhase(G, 'waiting');
+  const pace = bait(G).bite * G.weather.bite * spot(G).tideBonus[tide(G)]
+    * (G.perfectCast ? 1.4 : 1);
+  G.waitTotal = range(G.rng, 2.4, 5.4) / pace;
+  G.waitT = G.waitTotal;
+  G.nibbles = 0;
+  G.shadow.visible = true;
+  G.shadow.x = Math.min(1240, G.bobber.x + range(G.rng, 180, 320));
+  G.shadow.y = G.bobber.y + range(G.rng, 42, 78);
+  G.ripples.push({ x: G.bobber.x, y: G.bobber.y + 6, r: 6, a: 0.8 });
+  splash(G, G.bobber.x, G.bobber.y, 14);
+  G.events.push('splash');
+}
+
+function splash(G, x, y, count, spread = 90) {
+  for (let i = 0; i < count; i++) {
+    G.particles.push({
+      x, y, vx: range(G.rng, -spread, spread), vy: range(G.rng, -190, -40),
+      life: range(G.rng, 0.35, 0.8), maxLife: 0.8, r: range(G.rng, 1.6, 3.6),
+    });
   }
+}
 
-  // reelHeld: player input. Returns an event string or null.
-  update(dt, reelHeld) {
-    if (this.outcome) return this.outcome;
-    this.time += dt;
-    const strength = this.fish.species.strength;
-    const tired = 1 - 0.45 * (1 - this.stamina / this.maxStamina);
+function startBite(G) {
+  setPhase(G, 'bite');
+  G.biteAge = 0;
+  G.bobber.dip = 1;
+  G.ripples.push({ x: G.bobber.x, y: G.bobber.y + 8, r: 10, a: 0.95 });
+  splash(G, G.bobber.x, G.bobber.y, 10, 60);
+  G.events.push('bite');
+}
 
-    this.patternTimer -= dt;
-    if (this.patternTimer <= 0) {
-      this.pattern = this.nextPattern();
-      const base = { surge: 1.15, dive: 1.7, shake: 1.0, rest: 1.5 }[this.pattern];
-      this.patternTimer = base * range(this.state.rng, 0.8, 1.3);
-    }
+function hookFish(G) {
+  const rolled = rollFish(G);
+  const perfectHook = G.biteAge < 0.32;
+  const depthBonus = [0, 9, 18][G.spotIdx];
+  const stamina = rolled.sp.stamina * (0.85 + rolled.sizeFrac * 0.4)
+    * (perfectHook ? 0.88 : 1);
+  G.fish = {
+    ...rolled, perfectHook,
+    stamina, maxStamina: stamina,
+    distance: 44 + G.power * 0.34 + depthBonus,
+    tension: 42, strain: 0, slack: 0,
+    pattern: 'rest', patternT: range(G.rng, 1.2, 1.9),
+    x: G.bobber.x, y: G.bobber.y + 26, angle: 0, jumpT: 0,
+  };
+  G.shadow.visible = false;
+  setPhase(G, 'fight');
+  say(G, perfectHook ? 'Perfect hook!' : `Hooked — ${rolled.sp.name}!`, 1.6);
+  if (perfectHook) floater(G, G.bobber.x, G.bobber.y - 84, 'PERFECT HOOK!', '#3ddc84');
+  G.events.push(perfectHook ? 'perfectHook' : 'hook');
+  splash(G, G.bobber.x, G.bobber.y, 22, 130);
+}
 
-    // Fish pull by pattern; shake oscillates fast so the meter dances.
-    let pull = 0;
-    if (this.pattern === 'surge') pull = 59 * strength * tired;
-    else if (this.pattern === 'dive') pull = 39 * strength * tired;
-    else if (this.pattern === 'shake') pull = (27 + 32 * Math.sin(this.time * 17)) * strength * tired;
-    else pull = 10 * strength * tired;
+function nextPattern(G) {
+  const aggr = G.fish.sp.aggression;
+  const table = [
+    ['rest', 3.2 - aggr * 1.5], ['dive', 2.2], ['shake', 1.1 + aggr * 1.7],
+    ['run', 0.8 + aggr * 2.1],
+  ];
+  G.fish.pattern = pickWeighted(G.rng, table, (row) => row[1])[0];
+  // the lunge: switching into a run or shake yanks the line taut at once
+  if (G.fish.pattern === 'run' || G.fish.pattern === 'shake') {
+    G.fish.tension = Math.min(100, G.fish.tension + 7 + aggr * 11);
+  }
+  const base = { rest: [1.4, 2.3], dive: [1.4, 2.1], shake: [1.1, 1.8], run: [1.2, 1.9] };
+  G.fish.patternT = range(G.rng, ...base[G.fish.pattern]);
+  if (G.fish.pattern === 'shake' || G.fish.pattern === 'run') {
+    G.fish.jumpT = 0.55;
+    splash(G, G.fish.x, 612, 16, 120);
+    G.events.push('jump');
+  }
+}
 
-    if (reelHeld) {
-      this.tension += (pull + 34 * this.reelPower) * dt * this.forgiveness;
-      const closeRate = (3.4 * this.reelPower) / (1 + Math.max(0, this.tension - 55) / 38);
-      this.distance -= closeRate * dt * (this.pattern === 'rest' ? 1.25 : 0.8);
-      this.slackTime = 0;
+function landCatch(G) {
+  const f = G.fish;
+  G.streak += 1;
+  G.bestStreak = Math.max(G.bestStreak, G.streak);
+  const streakBonus = 1 + Math.min(0.4, (G.streak - 1) * 0.04);
+  const value = Math.round(f.sp.coins * (0.75 + f.sizeFrac * 0.9)
+    * (f.perfectHook ? 1.15 : 1) * (G.perfectCast ? 1.1 : 1) * streakBonus);
+  const record = { id: f.sp.id, name: f.sp.name, kg: f.kg, value };
+  G.creel.push(record);
+  G.caughtToday += 1;
+  const entry = G.collection[f.sp.id] || { count: 0, best: 0 };
+  entry.count += 1;
+  entry.best = Math.max(entry.best, f.kg);
+  G.collection[f.sp.id] = entry;
+  G.lastCatch = { ...record, sp: f.sp, streak: G.streak };
+  G.fish = null;
+  setPhase(G, 'caught');
+  say(G, `${record.name} — ${record.kg.toFixed(1)} kg, worth ${value} coins`, 3.2);
+  G.events.push('catch');
+  splash(G, 470, 612, 30, 150);
+}
+
+function loseFish(G, why) {
+  G.fish = null;
+  G.streak = 0;
+  G.shadow.visible = false;
+  setPhase(G, 'escaped');
+  say(G, why, 2.6);
+  G.events.push(why.includes('snapped') ? 'break' : 'escape');
+}
+
+function updateFight(G, dt, input) {
+  const f = G.fish;
+  const pat = PATTERNS[f.pattern];
+  f.patternT -= dt;
+  if (f.patternT <= 0) nextPattern(G);
+
+  if (input.hold) {
+    const climb = (30 - G.gear.rod * 4 + f.sp.aggression * 13) * pat.tension;
+    f.tension = Math.min(100, f.tension + climb * dt);
+    const green = f.tension >= 32 && f.tension <= 78;
+    if (green) {
+      f.stamina -= (6.4 + G.gear.reel * 2.4) * dt;
+      f.distance -= (7.6 + G.gear.reel * 1.7) * pat.progress * dt;
+    } else if (f.tension < 32) {
+      f.stamina -= 2 * dt;
+      f.distance -= 3.2 * dt;
     } else {
-      this.tension += (pull - 45) * dt;
-      if (this.pattern === 'surge') {
-        this.distance += 3.1 * strength * dt; // it takes line back
-        if (this.tension < 19) this.slackTime += dt;
+      f.distance -= 2.0 * dt;
+    }
+    if (Math.floor(G.time * 9) !== Math.floor((G.time - dt) * 9)) G.events.push('reel');
+  } else {
+    f.tension = Math.max(0, f.tension - 34 * dt);
+    f.distance = Math.min(132, f.distance + pat.pull * (0.7 + f.sp.aggression * 0.6) * dt);
+    if (f.pattern === 'rest' && f.tension < 25) {
+      f.stamina = Math.min(f.maxStamina, f.stamina + 2.2 * dt);
+    }
+  }
+
+  // a fish held against a taut line tires even outside the green zone
+  if (f.tension > 55) f.stamina -= 2.2 * dt;
+
+  if (f.tension > 80) {
+    f.strain += (f.tension - 80) * 2.3 * (1 - G.gear.line * 0.24) * dt;
+    if (f.strain > 55 && Math.floor(G.time * 4) !== Math.floor((G.time - dt) * 4)) {
+      G.events.push('creak');
+    }
+  } else {
+    f.strain = Math.max(0, f.strain - 4 * dt);
+  }
+
+  if (f.tension < 22 && (f.pattern === 'run' || f.pattern === 'shake')) {
+    f.slack += 34 * dt;
+  } else {
+    f.slack = Math.max(0, f.slack - 14 * dt);
+  }
+
+  // Fish position: distance maps onto the water; jumps arc out of it.
+  const targetX = Math.min(1150, 470 + f.distance * 6.4);
+  f.x += (targetX - f.x) * Math.min(1, dt * 3.2);
+  if (f.jumpT > 0) {
+    f.jumpT -= dt;
+    const k = 1 - Math.max(0, f.jumpT) / 0.55;
+    f.y = 612 - Math.sin(k * Math.PI) * (86 + f.sp.size * 34);
+    f.angle = 0.72 - k * 1.5; // flipped sprite: nose up, then nose down
+    if (f.jumpT <= 0) splash(G, f.x, 612, 18, 130);
+  } else {
+    f.y = 618 + Math.sin(G.time * 3.1) * 5;
+    f.angle = Math.sin(G.time * 5.2) * 0.14;
+  }
+
+  if (f.strain >= 100) return loseFish(G, 'The line snapped! Ease off when it runs.');
+  if (f.slack >= 100) return loseFish(G, 'The hook slipped free — keep some tension on.');
+  if (f.distance <= 0 || f.stamina <= 0) return landCatch(G);
+  return undefined;
+}
+
+function advanceClock(G, dt) {
+  G.clock += dt * 2.5;
+  G.weatherT += dt * 2.5;
+  if (G.weatherT > 110) {
+    G.weatherT = 0;
+    G.weather = pickWeighted(G.rng, WEATHERS, (w) => (w.id === 'clear' ? 5 : 2));
+  }
+  if (G.clock >= DAY.endMin) {
+    G.clock = DAY.startMin;
+    G.day += 1;
+    G.soldToday = 0;
+    G.caughtToday = 0;
+    say(G, `Day ${G.day} — the lagoon glows again. Target ${DAY.targetCoins} coins`, 3.4);
+  }
+}
+
+export function update(G, dt, input) {
+  G.events.length = 0;
+  if (G.paused || G.shopOpen || G.bookOpen) return;
+  G.time += dt;
+  G.phaseT += dt;
+  if (G.messageT > 0) G.messageT -= dt;
+  advanceClock(G, dt);
+
+  for (const p of G.particles) {
+    p.life -= dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 520 * dt;
+  }
+  G.particles = G.particles.filter((p) => p.life > 0 && p.y < 820);
+  for (const r of G.ripples) { r.r += 46 * dt; r.a -= 0.55 * dt; }
+  G.ripples = G.ripples.filter((r) => r.a > 0);
+  for (const f of G.floaters) { f.t += dt; f.y -= 34 * dt; }
+  G.floaters = G.floaters.filter((f) => f.t < 1.5);
+  G.bobber.dip = Math.max(0, G.bobber.dip - dt * 2.4);
+
+  switch (G.phase) {
+    case 'idle':
+      if (input.pressed) beginCast(G);
+      break;
+    case 'charging':
+      G.power += G.powerDir * 96 * dt;
+      if (G.power >= 100) { G.power = 100; G.powerDir = -1; }
+      if (G.power <= 0) { G.power = 0; G.powerDir = 1; }
+      if (!input.hold && G.phaseT > 0.12) releaseCast(G);
+      break;
+    case 'casting': {
+      G.lure.t += dt / 0.78;
+      const k = Math.min(1, G.lure.t);
+      G.lure.x = 535 + (G.lure.tx - 535) * k;
+      G.lure.y = 425 + (G.lure.ty - 425) * k - Math.sin(k * Math.PI) * 150;
+      if (k >= 1) landLure(G);
+      break;
+    }
+    case 'waiting': {
+      G.waitT -= dt;
+      const approach = 1 - Math.max(0, G.waitT) / G.waitTotal;
+      G.shadow.x += ((G.bobber.x + 46) - G.shadow.x) * dt * (0.35 + approach * 1.5);
+      G.shadow.y += ((G.bobber.y + 34) - G.shadow.y) * dt * 1.2;
+      const nibbleAt = [0.55, 0.24];
+      if (G.nibbles < 2 && G.waitT / G.waitTotal < nibbleAt[G.nibbles] && G.waitTotal > 2.6) {
+        G.nibbles += 1;
+        G.bobber.dip = 0.55;
+        G.ripples.push({ x: G.bobber.x, y: G.bobber.y + 6, r: 5, a: 0.7 });
+        G.events.push('nibble');
       }
+      if (input.pressed) { // struck too early
+        G.streak = 0;
+        G.shadow.visible = false;
+        setPhase(G, 'escaped');
+        say(G, 'Too early — wait for the bobber to plunge');
+        floater(G, G.bobber.x, G.bobber.y - 70, 'TOO EARLY', '#ff8a75');
+        G.events.push('escape');
+      } else if (G.waitT <= 0) startBite(G);
+      break;
     }
-    this.tension = Math.max(0, Math.min(112, this.tension));
-    this.distance = Math.max(0, Math.min(this.startDistance + 14, this.distance));
-
-    // Green zone drains the fish; red zone strains the line.
-    if (this.tension >= 34 && this.tension <= 82) {
-      this.stamina -= dt * (5.8 + (this.tension - 34) / 7) * (this.perfectHook ? 1.15 : 1);
-      this.strain = Math.max(0, this.strain - dt * 4.5);
-    } else if (this.tension > 86) {
-      this.strain += dt * (this.tension - 80) * 1.42;
-    } else {
-      this.stamina -= dt * 1.2;
-      this.strain = Math.max(0, this.strain - dt * 3);
-    }
-
-    if (this.strain >= this.strainCapacity) this.outcome = 'line-break';
-    else if (this.slackTime > 0.62) this.outcome = 'escaped';
-    else if (this.distance <= 1.6 || this.stamina <= 0) this.outcome = 'caught';
-    else if (this.time > 75) this.outcome = 'escaped'; // it wins the long game
-    return this.outcome;
-  }
-
-  get staminaFraction() {
-    return Math.max(0, this.stamina / this.maxStamina);
-  }
-
-  get strainFraction() {
-    return Math.min(1, this.strain / this.strainCapacity);
+    case 'bite':
+      G.biteAge += dt;
+      G.bobber.dip = 1;
+      if (input.pressed) hookFish(G);
+      else if (G.biteAge > 0.95) {
+        G.streak = 0;
+        G.shadow.visible = false;
+        setPhase(G, 'escaped');
+        say(G, 'It stole the bait! Strike when the ring is gold');
+        floater(G, G.bobber.x, G.bobber.y - 70, 'MISSED!', '#ff8a75');
+        G.events.push('escape');
+      }
+      break;
+    case 'fight':
+      updateFight(G, dt, input);
+      break;
+    case 'caught':
+    case 'escaped':
+      if (G.phaseT > 1.5 || input.pressed) setPhase(G, 'idle');
+      break;
+    default:
+      setPhase(G, 'idle');
   }
 }
 
-// Record a landed fish: log entry, streak, clock cost of the fight.
-export function landFish(state, fish, perfectHook) {
-  const value = Math.round(fish.value * (perfectHook ? 1.25 : 1) * (1 + Math.min(state.streak, 8) * 0.04));
-  const entry = {
-    speciesId: fish.speciesId,
-    name: fish.species.name,
-    rarity: fish.species.rarity,
-    kg: fish.kg,
-    value,
-    perfect: perfectHook,
-    at: clockLabel(state.minutes),
-  };
-  state.log.push(entry);
-  state.caught += 1;
-  state.streak += 1;
-  state.bestStreak = Math.max(state.bestStreak, state.streak);
-  return entry;
-}
-
-export function loseFish(state) {
-  state.escaped += 1;
-  state.streak = 0;
-}
-
-export function unsoldValue(state) {
-  return state.log.reduce((sum, e) => sum + (e.sold ? 0 : e.value), 0);
-}
-
-export function sellAll(state) {
-  const total = unsoldValue(state);
-  for (const entry of state.log) entry.sold = true;
-  state.coins += total;
-  return total;
-}
-
-const GEAR_BY_ID = Object.fromEntries(GEAR_TRACKS.map((t) => [t.id, t]));
-
-export function buyGear(state, trackId) {
-  const trackDef = GEAR_BY_ID[trackId];
-  if (!trackDef) return { ok: false, reason: 'unknown track' };
-  const tier = state.gear[trackId];
-  if (tier >= trackDef.tiers.length - 1) return { ok: false, reason: 'max tier' };
-  const next = trackDef.tiers[tier + 1];
-  if (state.coins < next.price) return { ok: false, reason: 'not enough coins' };
-  state.coins -= next.price;
-  state.gear[trackId] = tier + 1;
-  return { ok: true, tier: next };
-}
-
-export function daySummary(state) {
-  const earned = state.log.reduce((sum, e) => sum + e.value, 0);
-  return {
-    casts: state.casts,
-    caught: state.caught,
-    escaped: state.escaped,
-    bestStreak: state.bestStreak,
-    earned,
-    target: DAY_TARGET_COINS,
-    targetMet: earned >= DAY_TARGET_COINS,
-    biggest: state.log.reduce((best, e) => (!best || e.kg > best.kg ? e : best), null),
-  };
-}
-
-export { SPOTS, BAITS, WEATHERS, SPECIES };
+export { speciesById };

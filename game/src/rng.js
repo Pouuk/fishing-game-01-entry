@@ -1,14 +1,12 @@
-// Seeded random number generator (mulberry32). One stream per day keeps the
-// game reproducible for tests and screenshot staging; visual-only randomness
-// uses its own stream so it can never change gameplay outcomes.
-
+// Deterministic seeded random source (mulberry32). One stream drives the
+// whole simulation so headless balance tests replay exactly.
 export function makeRng(seed) {
-  let a = seed >>> 0;
+  let a = (seed >>> 0) || 1;
   return function next() {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
@@ -17,13 +15,14 @@ export function range(rng, lo, hi) {
   return lo + rng() * (hi - lo);
 }
 
-export function pickWeighted(rng, weights) {
+export function pickWeighted(rng, items, weightOf) {
   let total = 0;
-  for (const key of Object.keys(weights)) total += weights[key];
+  for (const item of items) total += Math.max(0, weightOf(item));
+  if (total <= 0) return items[0];
   let roll = rng() * total;
-  for (const key of Object.keys(weights)) {
-    roll -= weights[key];
-    if (roll <= 0) return key;
+  for (const item of items) {
+    roll -= Math.max(0, weightOf(item));
+    if (roll <= 0) return item;
   }
-  return Object.keys(weights)[Object.keys(weights).length - 1];
+  return items[items.length - 1];
 }

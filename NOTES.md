@@ -1,39 +1,35 @@
-# Build notes — Duskwater Pier
+# Coral Hour — build notes (v3)
 
-Entry for make.fun "Make the best fishing game"
-(best-fishing-game-20261213-1200). Built 14 Dec 2026 in one session,
-fresh-written throughout; only `vendor/makefun-game.ts` and `serve.ts`
-come from the kit, unchanged.
+Golden-hour tropical lagoon fishing. Cast from a wooden boat over a coral
+reef, read the fish's fight pattern, sell the catch, upgrade gear, fill the
+species collection before the day target runs out.
 
-## Design choices
+## Loop
+Pick a spot (Coral Shelf / Turtle Cove / The Blue Drop) and bait, charge the
+cast (gold zone = perfect), watch the shadow approach and the bobber plunge,
+strike inside the gold ring, then fight: the fish cycles rest / dive / shake /
+run patterns announced on the meter. Hold to reel, ease off when it runs,
+keep tension in the green to drain stamina, watch strain and slack warnings.
 
-- One dusk-lake palette across sky, water, pier and UI; the day clock
-  (dawn/day/dusk/night) lerps the sky and decides which of the 8 species
-  bite at which of the 3 spots, so spot + time choices are real.
-- The catch needs reading: nibble teases punish early strikes, the hook
-  window is short, and reeling is a tension meter — hold to gain line,
-  ease off while the fish surges, tire it out before it escapes or the
-  line snaps.
-- Gear is three permanent tracks (rod/line/bait, 3 tiers each) that change
-  the cast sweet zone, hook window, reel rate, snap tolerance and bite
-  speed/rarity. Catch log + tackle shop panels show the day's worth.
-- Fish are drawn parametrically per species (body, tail, dorsal, pattern,
-  whiskers, eel ribbon) so each reads as itself, shadow and full colour.
-- Sound is WebAudio-synthesised; no audio files, no network references.
+## Depth systems
+- Clock 06:00–20:00 with dawn/day/dusk species bands and a shifting palette.
+- Tide cycle (Low/Rising/High/Falling) boosts different spots.
+- Weather (clear / trade breeze / warm shower) changes bite pace and odds.
+- 4 baits with rarity trade-offs; Glow Lure unlocks with the first reel.
+- 10 parametric reef species + legendary Sunset Sailfish (deep water,
+  golden hours only). Collection book tracks counts and best weights.
+- Shop: sell the creel, three gear tracks × three tiers.
+- Streak bonuses, perfect cast/hook bonuses, daily coin target.
 
-## Verification
+## Files
+- `game/src/config.js` — species/spot/bait/gear data tables.
+- `game/src/mechanics.js` — pure simulation (no DOM), headless-testable.
+- `game/src/scene.js` — lagoon, boat, angler, rod/line, particles.
+- `game/src/fish-art.js` — parametric species painter.
+- `game/src/hud.js` — panels, meters, shop and collection overlays.
+- `game/src/audio.js` — WebAudio synth effects, no audio files.
+- `game/src/main.js` — boot, input, letterboxing, `?shot=` staging.
+- `main.ts` — hand-in: copies game/ + screenshots/, writes dossier.json.
 
-- `node --check` clean on `main.ts` and every `game/src/*.js`.
-- Headless state-machine test (720 attempts, 24 seeds, human reaction
-  delay): 92.5% caught, losses are escapes, all 8 species reachable,
-  no stuck states.
-- `MAKEFUN_OUTPUT_DIR=out node main.ts` twice: byte-identical output,
-  dossier ~0.76 MB (cap 1.5 MiB).
-- Screenshots are real headless-Chromium renders of `?shot=1..4`
-  (deterministic staging in `game/src/shots.js`), 1280x800 JPEG, each
-  under 256 KiB. Responsive proof at 1024x640 in `responsive-1024x640.png`.
-- One review pass via a free LLM (OpenRouter free tier; CoArena and
-  9Router free routes were down) flagged: shop/gear depth invisible in
-  screenshots, cover fish not clearly visible. Fixes applied by hand:
-  shot 4 now shows the tackle shop (sell row + gear ladder), cover fish
-  shadow enlarged and staged closer, daily target raised 250 -> 300.
+Screenshots staged with `?shot=cover|bite|reel|shop`, rendered headless
+at 1280×800 from the game's own code.

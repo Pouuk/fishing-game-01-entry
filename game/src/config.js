@@ -1,174 +1,150 @@
-// Mistfall River — static game data: spots, baits, species, gear, weather.
-// Every table the mechanics and the renderer read lives here, so tuning the
-// game never means hunting through logic files.
+// Coral Hour data tables: species, spots, baits and gear. Everything the
+// simulation and the painter need to agree on lives here, nowhere else.
 
-export const DAY_TARGET_COINS = 500;
-export const DAY_START_MINUTES = 5 * 60 + 30; // 05:30, first light
-export const DAY_END_MINUTES = 21 * 60; // 21:00, lanterns out
+export const VIEW = { w: 1280, h: 800, horizon: 428 };
+export const DAY = { startMin: 360, endMin: 1200, targetCoins: 600 };
+export const WEATHERS = [
+  { id: 'clear', label: 'Clear', bite: 1.0 },
+  { id: 'breeze', label: 'Trade breeze', bite: 1.18 },
+  { id: 'shower', label: 'Warm shower', bite: 1.32 },
+];
+export const TIDES = ['Low', 'Rising', 'High', 'Falling'];
 
+// spots: castX is where a full-power cast lands; depth/temp are shown in the
+// spot panel and feed species weights through each species' `spots` map.
 export const SPOTS = [
   {
-    id: 'shallows',
-    name: 'Pine Shallows',
-    depth: '1–2 m',
-    blurb: 'Sun-warmed edges under the pines. Small, eager fish.',
-    castRange: [0.25, 0.55], // fraction of full cast power that lands here
-    speciesWeights: { minnow: 34, rainbow: 26, grayling: 18, brown: 12, char: 6, pike: 4 },
+    id: 'shelf', name: 'Coral Shelf', depth: '4 m', temp: '28°C',
+    castX: 880, blurb: 'Sunlit coral heads, small bright fish',
+    tideBonus: { Low: 1.25, Rising: 1.1, High: 0.9, Falling: 1.0 },
   },
   {
-    id: 'fallspool',
-    name: 'Falls Pool',
-    depth: '3–5 m',
-    blurb: 'The plunge pool below the falls. Trout hold in the foam.',
-    castRange: [0.5, 0.8],
-    speciesWeights: { rainbow: 26, brown: 24, char: 18, grayling: 12, salmon: 12, pike: 8 },
+    id: 'cove', name: 'Turtle Cove', depth: '11 m', temp: '26°C',
+    castX: 1000, blurb: 'Seagrass beds where the big grazers drift',
+    tideBonus: { Low: 0.9, Rising: 1.3, High: 1.15, Falling: 1.0 },
   },
   {
-    id: 'glacierdeep',
-    name: 'Glacier Deep',
-    depth: '8–12 m',
-    blurb: 'Cold, dark and patient. Old fish live down there.',
-    castRange: [0.75, 1.0],
-    speciesWeights: { char: 22, salmon: 20, sturgeon: 18, pike: 16, brown: 12, leviathan: 2, rainbow: 10 },
+    id: 'drop', name: 'The Blue Drop', depth: '38 m', temp: '23°C',
+    castX: 1130, blurb: 'The reef falls away into open blue water',
+    tideBonus: { Low: 1.0, Rising: 1.1, High: 1.3, Falling: 1.2 },
   },
 ];
 
 export const BAITS = [
+  { id: 'shrimp', name: 'Reef Shrimp', bite: 1.0, rare: 1.0, note: 'Everything nibbles shrimp' },
+  { id: 'crab', name: 'Sand Crab', bite: 0.9, rare: 1.25, note: 'Slow bite, bigger mouths' },
+  { id: 'squid', name: 'Night Squid', bite: 0.95, rare: 1.55, note: 'Hunters cannot resist it' },
+  { id: 'glow', name: 'Glow Lure', bite: 1.15, rare: 1.8, note: 'Shines at dawn and dusk', lockedBy: 'reel' },
+];
+
+// gear tracks: three tiers each, bought in the shop with coins.
+export const GEAR = {
+  rod: {
+    name: 'Rod', tiers: ['Bamboo Rod', 'Glass Rod', 'Carbon Rod'],
+    prices: [0, 220, 520], blurb: 'Softer tension climb, longer casts',
+  },
+  line: {
+    name: 'Line', tiers: ['Cotton Line', 'Braided Line', 'Titan Line'],
+    prices: [0, 180, 460], blurb: 'Strain builds slower before a snap',
+  },
+  reel: {
+    name: 'Reel', tiers: ['Hand Reel', 'Smooth Reel', 'Tournament Reel'],
+    prices: [0, 260, 600], blurb: 'Drains stamina faster; first upgrade unlocks Glow Lure',
+  },
+};
+
+// species: shape drives the parametric painter; spots/baits/times/tides are
+// affinity multipliers; fight stats drive the reeling minigame.
+export const SPECIES = [
   {
-    id: 'worm',
-    name: 'Worm',
-    blurb: 'Everything eats a worm. Nothing dreams about it.',
-    favored: ['minnow', 'brown', 'sturgeon'],
-    biteRate: 1.0,
-    rareBoost: 0,
+    id: 'clown', name: 'Clown Anemonefish', shape: 'clown', rarity: 30,
+    kg: [0.1, 0.4], coins: 14, stamina: 26, aggression: 0.25, size: 0.55,
+    body: '#ff7a1a', belly: '#ffd9a8', fin: '#ff9a3d', stripe: '#ffffff',
+    spots: { shelf: 3.2, cove: 1.0, drop: 0.15 }, baits: { shrimp: 1.6 },
+    times: { dawn: 1.1, day: 1.3, dusk: 0.9 }, tides: { Low: 1.3 },
   },
   {
-    id: 'fly',
-    name: 'Dry Fly',
-    blurb: 'A feathered lie for surface feeders.',
-    favored: ['rainbow', 'grayling', 'salmon'],
-    biteRate: 0.9,
-    rareBoost: 0.6,
+    id: 'butterfly', name: 'Golden Butterflyfish', shape: 'butterfly', rarity: 24,
+    kg: [0.2, 0.7], coins: 22, stamina: 32, aggression: 0.3, size: 0.65,
+    body: '#ffd23e', belly: '#fff3b0', fin: '#ffb703', stripe: '#22223b',
+    spots: { shelf: 2.8, cove: 1.4, drop: 0.3 }, baits: { shrimp: 1.4, crab: 1.1 },
+    times: { dawn: 1.0, day: 1.4, dusk: 0.8 }, tides: { Rising: 1.2 },
   },
   {
-    id: 'spoon',
-    name: 'Copper Spoon',
-    blurb: 'Flash and wobble. Predators cannot leave it alone.',
-    favored: ['pike', 'char', 'leviathan'],
-    biteRate: 0.8,
-    rareBoost: 1.4,
+    id: 'tang', name: 'Royal Blue Tang', shape: 'tang', rarity: 20,
+    kg: [0.3, 1.1], coins: 34, stamina: 42, aggression: 0.42, size: 0.8,
+    body: '#2456e6', belly: '#7fb2ff', fin: '#ffd23e', stripe: '#101d42',
+    spots: { shelf: 2.2, cove: 1.8, drop: 0.5 }, baits: { shrimp: 1.2, crab: 1.2 },
+    times: { dawn: 1.1, day: 1.2, dusk: 1.0 }, tides: { Rising: 1.25, High: 1.1 },
+  },
+  {
+    id: 'parrot', name: 'Rainbow Parrotfish', shape: 'parrot', rarity: 15,
+    kg: [0.8, 2.6], coins: 52, stamina: 58, aggression: 0.5, size: 1.0,
+    body: '#12b5a5', belly: '#a7f3ea', fin: '#ff5d8f', stripe: '#0b6e63',
+    spots: { shelf: 1.6, cove: 2.4, drop: 0.4 }, baits: { crab: 1.7, shrimp: 0.9 },
+    times: { dawn: 0.9, day: 1.35, dusk: 0.9 }, tides: { Low: 1.2, Rising: 1.15 },
+  },
+  {
+    id: 'idol', name: 'Moorish Idol', shape: 'idol', rarity: 11,
+    kg: [0.4, 1.4], coins: 68, stamina: 55, aggression: 0.58, size: 0.85,
+    body: '#f8f9fa', belly: '#ffffff', fin: '#ffd23e', stripe: '#141414',
+    spots: { shelf: 1.8, cove: 1.6, drop: 0.8 }, baits: { shrimp: 1.3, glow: 1.4 },
+    times: { dawn: 1.35, day: 0.9, dusk: 1.3 }, tides: { High: 1.2 },
+  },
+  {
+    id: 'lion', name: 'Lionfish', shape: 'lion', rarity: 9,
+    kg: [0.5, 1.8], coins: 84, stamina: 62, aggression: 0.55, size: 0.95,
+    body: '#a63d2a', belly: '#f4e1c1', fin: '#d97b54', stripe: '#5e2417',
+    spots: { shelf: 1.2, cove: 2.0, drop: 1.0 }, baits: { crab: 1.5, squid: 1.3 },
+    times: { dawn: 1.2, day: 0.8, dusk: 1.45 }, tides: { Falling: 1.25 },
+  },
+  {
+    id: 'trevally', name: 'Giant Trevally', shape: 'trevally', rarity: 8,
+    kg: [2.5, 9.0], coins: 120, stamina: 95, aggression: 0.78, size: 1.35,
+    body: '#8fa6b8', belly: '#e8f1f5', fin: '#5b7a8c', stripe: '#46606f',
+    spots: { shelf: 0.5, cove: 1.7, drop: 2.0 }, baits: { squid: 1.6, crab: 1.2 },
+    times: { dawn: 1.4, day: 0.9, dusk: 1.35 }, tides: { Rising: 1.3, High: 1.2 },
+  },
+  {
+    id: 'wrasse', name: 'Napoleon Wrasse', shape: 'wrasse', rarity: 5,
+    kg: [4.0, 14.0], coins: 175, stamina: 115, aggression: 0.7, size: 1.55,
+    body: '#2e9e7b', belly: '#b8ecd9', fin: '#1f7a5c', stripe: '#14532d',
+    spots: { shelf: 0.7, cove: 2.2, drop: 1.1 }, baits: { crab: 1.8, squid: 1.1 },
+    times: { dawn: 1.0, day: 1.15, dusk: 1.1 }, tides: { High: 1.35 },
+  },
+  {
+    id: 'shark', name: 'Reef Shark', shape: 'shark', rarity: 4,
+    kg: [6.0, 22.0], coins: 230, stamina: 140, aggression: 0.9, size: 1.8,
+    body: '#6b7f8e', belly: '#f2f5f7', fin: '#4c5f6d', stripe: '#33424d',
+    spots: { shelf: 0.25, cove: 1.0, drop: 2.6 }, baits: { squid: 1.9, glow: 1.2 },
+    times: { dawn: 1.25, day: 0.75, dusk: 1.5 }, tides: { Falling: 1.3, High: 1.15 },
+  },
+  {
+    id: 'sailfish', name: 'Sunset Sailfish', shape: 'sailfish', rarity: 1.6, legendary: true,
+    kg: [18.0, 42.0], coins: 650, stamina: 185, aggression: 1.0, size: 2.2,
+    body: '#274690', belly: '#dbeafe', fin: '#7c3aed', stripe: '#f59e0b',
+    spots: { shelf: 0.02, cove: 0.25, drop: 3.2 }, baits: { squid: 1.7, glow: 2.2 },
+    times: { dawn: 2.4, day: 0.12, dusk: 2.6 }, tides: { Rising: 1.4, Falling: 1.4 },
   },
 ];
 
-export const WEATHERS = {
-  clear: { id: 'clear', name: 'Clear', biteRate: 1.0, mist: 0.35, rain: 0 },
-  mist: { id: 'mist', name: 'Mist', biteRate: 1.25, mist: 1.0, rain: 0 },
-  rain: { id: 'rain', name: 'Rain', biteRate: 1.45, mist: 0.55, rain: 1 },
-};
-
-// Species art parameters are read by fish-art.js: body proportions, palette,
-// pattern and fin shapes, so each fish reads as itself at thumbnail size.
-export const SPECIES = {
-  minnow: {
-    id: 'minnow', name: 'Brook Minnow', rarity: 'common',
-    minKg: 0.05, maxKg: 0.3, baseValue: 4, strength: 0.35, stamina: 0.5,
-    activeHours: [5, 21],
-    art: { length: 0.55, depth: 0.30, back: '#7d8f6a', belly: '#e8ecd9', stripe: '#a9b98a', pattern: 'plain', tailFork: 0.4, dorsal: 'small', snout: 'round' },
-  },
-  rainbow: {
-    id: 'rainbow', name: 'Rainbow Trout', rarity: 'common',
-    minKg: 0.3, maxKg: 1.6, baseValue: 14, strength: 0.7, stamina: 0.9,
-    activeHours: [5, 20],
-    art: { length: 0.85, depth: 0.34, back: '#4e7d86', belly: '#f2ead8', stripe: '#e56b8c', pattern: 'spots', tailFork: 0.5, dorsal: 'small', snout: 'round' },
-  },
-  grayling: {
-    id: 'grayling', name: 'Grayling', rarity: 'uncommon',
-    minKg: 0.3, maxKg: 1.2, baseValue: 20, strength: 0.65, stamina: 0.8,
-    activeHours: [6, 19],
-    art: { length: 0.8, depth: 0.32, back: '#6a7fa8', belly: '#e6e2f2', stripe: '#9a8fd0', pattern: 'plain', tailFork: 0.7, dorsal: 'sail', snout: 'pointed' },
-  },
-  char: {
-    id: 'char', name: 'Alpine Char', rarity: 'uncommon',
-    minKg: 0.4, maxKg: 2.2, baseValue: 26, strength: 0.85, stamina: 1.1,
-    activeHours: [5, 10],
-    art: { length: 0.9, depth: 0.36, back: '#2e5f63', belly: '#f0a35e', stripe: '#d97b4f', pattern: 'pale-spots', tailFork: 0.45, dorsal: 'small', snout: 'round' },
-  },
-  brown: {
-    id: 'brown', name: 'Brown Trout', rarity: 'uncommon',
-    minKg: 0.4, maxKg: 2.8, baseValue: 30, strength: 0.95, stamina: 1.2,
-    activeHours: [5, 21],
-    art: { length: 0.95, depth: 0.38, back: '#8a6a3b', belly: '#f0dfae', stripe: '#b98d4e', pattern: 'dark-spots', tailFork: 0.35, dorsal: 'small', snout: 'round' },
-  },
-  pike: {
-    id: 'pike', name: 'Northern Pike', rarity: 'rare',
-    minKg: 1.0, maxKg: 5.5, baseValue: 55, strength: 1.25, stamina: 1.3,
-    activeHours: [6, 20],
-    art: { length: 1.28, depth: 0.26, back: '#4a6b3f', belly: '#e9e4c8', stripe: '#7fa05c', pattern: 'light-spots', tailFork: 0.55, dorsal: 'back', snout: 'duckbill' },
-  },
-  salmon: {
-    id: 'salmon', name: 'Crystal Salmon', rarity: 'rare',
-    minKg: 1.2, maxKg: 6.0, baseValue: 70, strength: 1.35, stamina: 1.5,
-    activeHours: [5, 9],
-    art: { length: 1.12, depth: 0.34, back: '#3f6f9e', belly: '#eef4f8', stripe: '#8fc3e8', pattern: 'plain', tailFork: 0.85, dorsal: 'small', snout: 'hooked' },
-  },
-  sturgeon: {
-    id: 'sturgeon', name: 'River Sturgeon', rarity: 'rare',
-    minKg: 2.0, maxKg: 9.0, baseValue: 85, strength: 1.15, stamina: 1.9,
-    activeHours: [17, 21],
-    art: { length: 1.38, depth: 0.30, back: '#5d6066', belly: '#d8d5c9', stripe: '#8b8e94', pattern: 'scutes', tailFork: 0.9, dorsal: 'back', snout: 'shark' },
-  },
-  leviathan: {
-    id: 'leviathan', name: 'Mistfall Leviathan', rarity: 'legendary',
-    minKg: 12.0, maxKg: 22.0, baseValue: 400, strength: 1.9, stamina: 2.6,
-    activeHours: [5, 8],
-    art: { length: 1.62, depth: 0.40, back: '#14424a', belly: '#cfe8dd', stripe: '#e8b34b', pattern: 'glow-spots', tailFork: 0.8, dorsal: 'sail', snout: 'hooked' },
-  },
-};
-
-export const RARITY_COLORS = {
-  common: '#8fa3a8',
-  uncommon: '#4fae8f',
-  rare: '#4f8fd0',
-  legendary: '#e8a13b',
-};
-
-// Gear tracks: three ladders of three tiers. Tier 0 is what you start with.
-export const GEAR_TRACKS = [
-  {
-    id: 'rod', name: 'Rod',
-    tiers: [
-      { name: 'Willow Rod', price: 0, goldenZone: 0.10, reelPower: 1.0 },
-      { name: 'Split-Cane Rod', price: 120, goldenZone: 0.15, reelPower: 1.2 },
-      { name: 'Mistfall Rod', price: 320, goldenZone: 0.21, reelPower: 1.45 },
-    ],
-  },
-  {
-    id: 'line', name: 'Line',
-    tiers: [
-      { name: 'Hemp Line', price: 0, strainCapacity: 100, tensionForgiveness: 1.0 },
-      { name: 'Braided Line', price: 100, strainCapacity: 150, tensionForgiveness: 0.85 },
-      { name: 'Glacier Silk', price: 280, strainCapacity: 220, tensionForgiveness: 0.7 },
-    ],
-  },
-  {
-    id: 'tackle', name: 'Tackle',
-    tiers: [
-      { name: 'Tin Tackle', price: 0, biteRate: 1.0, rareBoost: 0 },
-      { name: 'Copper Tackle', price: 90, biteRate: 1.2, rareBoost: 0.5 },
-      { name: 'Master Tackle', price: 240, biteRate: 1.45, rareBoost: 1.1 },
-    ],
-  },
-];
-
-export function gearTier(state, trackId) {
-  const track = GEAR_TRACKS.find((t) => t.id === trackId);
-  return track.tiers[state.gear[trackId] || 0];
+export function speciesById(id) {
+  return SPECIES.find((s) => s.id === id) || SPECIES[0];
 }
 
-export function spotById(id) {
-  return SPOTS.find((s) => s.id === id) || SPOTS[0];
+export function timeBand(clockMin) {
+  if (clockMin < 480) return 'dawn';      // before 08:00
+  if (clockMin >= 1020) return 'dusk';    // from 17:00
+  return 'day';
 }
 
-export function baitById(id) {
-  return BAITS.find((b) => b.id === id) || BAITS[0];
+export function tideAt(clockMin) {
+  const phase = ((clockMin - DAY.startMin) / 360) % 1;
+  return TIDES[Math.floor(phase * 4) % 4];
+}
+
+export function clockLabel(clockMin) {
+  const h = Math.floor(clockMin / 60);
+  const m = Math.floor(clockMin % 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }

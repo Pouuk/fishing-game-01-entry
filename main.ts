@@ -1,4 +1,4 @@
-// Hand-in program for Mistfall River (make.fun best fishing game).
+// Hand-in program for Coral Hour (make.fun best fishing game).
 // Copies game/ and screenshots/ from this repository into the output
 // directory and writes dossier.json with the kit's buildDossier, exactly
 // as the gate will rebuild it. Node 22 standard library only; two runs
@@ -30,4 +30,4 @@ const dossier = buildDossier(outDir, {
 });
 writeFileSync(join(outDir, 'dossier.json'), dossier);
 
-console.log(`Mistfall River handed in: ${outDir} (dossier ${dossier.length} bytes)`);
+console.log(`Coral Hour handed in: ${outDir} (dossier ${dossier.length} bytes)`);
