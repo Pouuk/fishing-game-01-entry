@@ -1,61 +1,55 @@
-// Keyboard and mouse, translated into game intents. main.js registers
-// handlers; this module owns the listeners and the held-button state the
-// reeling minigame polls every frame.
+// Keyboard and mouse, translated into game intents. The main loop polls
+// `held` for continuous actions (charge cast, reel) and drains `pressed`
+// for one-shot actions (hook, panels), so timing never depends on the
+// browser's key-repeat rate.
 
-export function makeInput(canvas, toDesign) {
-  const handlers = { press: [], release: [], key: [], click: [] };
-  let holding = false;
-  let pointer = { x: 0, y: 0 };
+export function createInput(canvas, toDesign) {
+  const input = {
+    held: false, // Space or mouse button currently down
+    pressed: [], // queued one-shot intents: 'action', 'spot1'.., 'bait', ...
+    pointer: { x: 0, y: 0 },
+    clicks: [], // design-space click points for panel buttons
+  };
 
-  function emit(kind, payload) {
-    for (const fn of handlers[kind]) fn(payload);
-  }
-
-  function isActionKey(code) {
-    return code === 'Space' || code === 'Enter';
+  function queue(intent) {
+    input.pressed.push(intent);
   }
 
   window.addEventListener('keydown', (event) => {
     if (event.repeat) return;
-    if (isActionKey(event.code)) {
+    const key = event.key.toLowerCase();
+    if (key === ' ' || key === 'enter') {
       event.preventDefault();
-      holding = true;
-      emit('press', { via: 'key' });
-    } else {
-      emit('key', { code: event.code });
-    }
+      if (!input.held) queue('action');
+      input.held = true;
+    } else if (key === '1') queue('spot0');
+    else if (key === '2') queue('spot1');
+    else if (key === '3') queue('spot2');
+    else if (key === 'b') queue('bait');
+    else if (key === 's') queue('shop');
+    else if (key === 'l') queue('log');
+    else if (key === 'p' || key === 'escape') queue('pause');
+    else if (key === 'm') queue('mute');
   });
 
   window.addEventListener('keyup', (event) => {
-    if (isActionKey(event.code)) {
-      holding = false;
-      emit('release', { via: 'key' });
-    }
+    const key = event.key.toLowerCase();
+    if (key === ' ' || key === 'enter') input.held = false;
   });
 
   canvas.addEventListener('pointerdown', (event) => {
-    const pos = toDesign(event.clientX, event.clientY);
-    pointer = pos;
-    holding = true;
-    emit('click', pos);
-    emit('press', { via: 'pointer', ...pos });
+    const point = toDesign(event);
+    input.pointer = point;
+    input.clicks.push(point);
+    if (!input.held) queue('action');
+    input.held = true;
   });
-
   window.addEventListener('pointerup', () => {
-    if (!holding) return;
-    holding = false;
-    emit('release', { via: 'pointer' });
+    input.held = false;
   });
-
   canvas.addEventListener('pointermove', (event) => {
-    pointer = toDesign(event.clientX, event.clientY);
+    input.pointer = toDesign(event);
   });
 
-  return {
-    on(kind, fn) { handlers[kind].push(fn); },
-    get holding() { return holding; },
-    get pointer() { return pointer; },
-    // Shot mode and tests drive input without real events.
-    setHolding(value) { holding = value; },
-  };
+  return input;
 }

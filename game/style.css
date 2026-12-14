@@ -1,0 +1,19 @@
+/* Mistfall River page shell: the canvas letterboxes itself in JS;
+   the page behind it is deep river teal so the bars read as water. */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0e2e36;
+}
+
+#game {
+  display: block;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
